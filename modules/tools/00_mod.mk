@@ -77,7 +77,7 @@ tools += helm=v4.3.3
 tools += helm-unittest=v1.3.0
 # https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl
 # renovate: datasource=github-releases packageName=kubernetes/kubernetes
-tools += kubectl=v1.37.3
+tools += kubectl=v1.37.4
 # https://github.com/kubernetes-sigs/kind/releases
 # renovate: datasource=github-releases packageName=kubernetes-sigs/kind
 tools += kind=v0.33.0
@@ -179,7 +179,7 @@ tools += cmctl=v2.6.2
 tools += cmrel=v1.14.0
 # https://pkg.go.dev/github.com/golangci/golangci-lint/v2/cmd/golangci-lint?tab=versions
 # renovate: datasource=go packageName=github.com/golangci/golangci-lint/v2
-golangci_lint_version := v2.15.0
+golangci_lint_version := v2.16.0
 tools += golangci-lint=$(golangci_lint_version)
 # Projects may pin an older kube-api-linter in their make/00_mod.mk, which is
 # included before this file, e.g. to defer acting on findings introduced by a
@@ -216,7 +216,7 @@ tools += pinact=v5.0.2
 # FIXME(erikgb): cert-manager needs the ability to override the version set here
 # https://pkg.go.dev/k8s.io/code-generator/cmd?tab=versions
 # renovate: datasource=go packageName=k8s.io/code-generator
-K8S_CODEGEN_VERSION ?= v0.37.3
+K8S_CODEGEN_VERSION ?= v0.37.4
 tools += client-gen=$(K8S_CODEGEN_VERSION)
 tools += deepcopy-gen=$(K8S_CODEGEN_VERSION)
 tools += informer-gen=$(K8S_CODEGEN_VERSION)
@@ -574,10 +574,10 @@ $(DOWNLOAD_DIR)/tools/helm-unittest@$(HELM-UNITTEST_VERSION)_$(HOST_OS)_$(HOST_A
 		chmod +x $(outfile); \
 		rm -f $(outfile).tgz
 
-kubectl_linux_amd64_SHA256SUM=9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
-kubectl_linux_arm64_SHA256SUM=da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f
-kubectl_darwin_amd64_SHA256SUM=82db1bc2b466e9f46ed36d609d8c10523a425664e6e648a666df252b9502fe9e
-kubectl_darwin_arm64_SHA256SUM=7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8f27
+kubectl_linux_amd64_SHA256SUM=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+kubectl_linux_arm64_SHA256SUM=266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871
+kubectl_darwin_amd64_SHA256SUM=c05ca5243893c412800aae8f5fbec76408775bc4df5bff20c0d174cc8a51f410
+kubectl_darwin_arm64_SHA256SUM=8d1fa50cc2f7d4bce004a0fd91c3e4d25cb4f8af4ba72c0ca2f6087c594b4e70
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/kubectl@$(KUBECTL_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/kubectl@$(KUBECTL_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
