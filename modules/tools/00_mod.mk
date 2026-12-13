@@ -98,7 +98,7 @@ tools += yq=v4.54.3
 tools += ko=0.19.1
 # https://github.com/protocolbuffers/protobuf/releases
 # renovate: datasource=github-releases packageName=protocolbuffers/protobuf
-tools += protoc=v36.2
+tools += protoc=v37.0
 # https://github.com/aquasecurity/trivy/releases
 # renovate: datasource=github-releases packageName=aquasecurity/trivy
 tools += trivy=v0.77.0
@@ -693,10 +693,10 @@ $(DOWNLOAD_DIR)/tools/ko@$(KO_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR
 		chmod +x $(outfile); \
 		rm -f $(outfile).tar.gz
 
-protoc_linux_amd64_SHA256SUM=121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278
-protoc_linux_arm64_SHA256SUM=8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a
-protoc_darwin_amd64_SHA256SUM=228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078
-protoc_darwin_arm64_SHA256SUM=9cd98a532c5c5e0c4161314de0225de27e4c8a323917b6ea7b1b714d3ae23466
+protoc_linux_amd64_SHA256SUM=afa8f4004b4c8f446c03359258f6819d57bf061e6a92d5d52b42949a28c6ba88
+protoc_linux_arm64_SHA256SUM=65c266336ad9eaa4ba9eea385ba33f226286dedb04f299bc428f359bafa78460
+protoc_darwin_amd64_SHA256SUM=2ae4e1a0ca71e5739b744671869cce9fde774191d49da2fe88a945c2f8429cea
+protoc_darwin_arm64_SHA256SUM=72926acc267c6da43ae81b8d1ba099c700a6a453d517e44ee12980f05cd59be5
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/protoc@$(PROTOC_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/protoc@$(PROTOC_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
