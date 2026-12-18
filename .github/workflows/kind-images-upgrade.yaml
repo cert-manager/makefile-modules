@@ -29,6 +29,9 @@ jobs:
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The push step below uses these credentials.
+          persist-credentials: true
 
       - id: go-version
         run: |
