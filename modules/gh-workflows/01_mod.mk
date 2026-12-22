@@ -53,7 +53,10 @@ shared_verify_targets += verify-zizmor
 fix-zizmor: | $(NEEDS_ZIZMOR)
 	$(ZIZMOR) $(zizmor_flags) --fix=all $(zizmor_inputs)
 
-ifndef dont_generate_gh_workflows
+# Only repositories in the cert-manager organization get the shared workflows.
+# Other repositories, including private ones, can use the rest of this module
+# without having their own workflows overwritten or deleted.
+ifneq (,$(filter github.com/cert-manager/%,$(repo_name)))
 
 gh_workflows_base_dir := $(dir $(lastword $(MAKEFILE_LIST)))base
 
@@ -67,4 +70,4 @@ generate-gh-workflows:
 
 shared_generate_targets += generate-gh-workflows
 
-endif # dont_generate_gh_workflows
+endif # github.com/cert-manager/%

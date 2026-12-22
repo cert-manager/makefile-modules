@@ -16,7 +16,8 @@ jobs:
   analysis:
     name: Scorecards analysis
     runs-on: ubuntu-latest
-    if: github.repository_owner == 'cert-manager' && github.ref_name == github.event.repository.default_branch
+    # Private repositories cannot upload to code scanning without GitHub Advanced Security.
+    if: github.repository_owner == 'cert-manager' && !github.event.repository.private && github.ref_name == github.event.repository.default_branch
     permissions:
       # Needed to upload the results to code-scanning dashboard.
       security-events: write
