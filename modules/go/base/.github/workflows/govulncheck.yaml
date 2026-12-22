@@ -42,7 +42,7 @@ jobs:
         run: |
           refs="$(
             {
-              echo "${{ github.ref_name }}"
+              echo "${GITHUB_REF_NAME}"
               git branch --remotes --list 'origin/release-*' --format='%(refname:lstrip=3)' --sort=-version:refname \
                 | grep -E '^release-[0-9]+\.[0-9]+$' | head -n 2
               git tag --list 'v*' --sort=-version:refname | grep -v '[-]' | head -n 1
@@ -85,9 +85,11 @@ jobs:
       # Run even when govulncheck fails: both scans usually point at the
       # same fix, so the image report is most useful when the Go report fails.
       - if: ${{ !cancelled() }}
+        env:
+          REF: ${{ matrix.ref }}
         run: |
           if make --dry-run oci-security-scan >/dev/null 2>&1; then
             make oci-security-scan
           else
-            echo "::notice::The oci-security-scan target does not exist on ${{ matrix.ref }}; skipping."
+            echo "::notice::The oci-security-scan target does not exist on ${REF}; skipping."
           fi
