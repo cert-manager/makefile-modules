@@ -16,14 +16,14 @@ images_amd64 ?=
 images_arm64 ?=
 
 # renovate: datasource=github-releases packageName=cert-manager/cert-manager
-cert_manager_version := v1.21.1
+cert_manager_version := v1.22.0
 
-images_amd64 += quay.io/jetstack/cert-manager-controller:$(cert_manager_version)@sha256:4c2b5201fd66085b777dc6b256d96d7d346b6445404cec34db5f8aea86182cc5
-images_amd64 += quay.io/jetstack/cert-manager-cainjector:$(cert_manager_version)@sha256:1910ad7e134880e27d229e07affb43da1b07841a77f70c364f17467cb4e49bd9
-images_amd64 += quay.io/jetstack/cert-manager-webhook:$(cert_manager_version)@sha256:741084291faf115a2909bfe3515458b54926c67f039ac20effd821bac69817a4
-images_amd64 += quay.io/jetstack/cert-manager-startupapicheck:$(cert_manager_version)@sha256:15cafecd3d23a4fa2226185f78c4792914010b2713f59060a1b9b484029041e4
+images_amd64 += quay.io/jetstack/cert-manager-controller:$(cert_manager_version)@sha256:9ac8a9d96f95e85f4be4d739f518990a6a5366e59033a3c37b3f4b7f5ca9466e
+images_amd64 += quay.io/jetstack/cert-manager-cainjector:$(cert_manager_version)@sha256:f83913216e26ac32405698b64d9df25882417429130de99078241301eb3048a2
+images_amd64 += quay.io/jetstack/cert-manager-webhook:$(cert_manager_version)@sha256:a92e20fc9ea671848eb45bbd3e2194b5a26be92f2da4b68ff0dc2071f3f0d707
+images_amd64 += quay.io/jetstack/cert-manager-startupapicheck:$(cert_manager_version)@sha256:f336355b9936264a192f1000b706287ecfe85e557b971087ed9a373b91eacac6
 
-images_arm64 += quay.io/jetstack/cert-manager-controller:$(cert_manager_version)@sha256:9a2807ada15c98aea85162bed3a9d602a5a4760206158661433be0b3ea133837
-images_arm64 += quay.io/jetstack/cert-manager-cainjector:$(cert_manager_version)@sha256:0c5930d51b9acc07b1d1f6befa46bdc3591fc52c0254f6209bf595eb5fdb3b7c
-images_arm64 += quay.io/jetstack/cert-manager-webhook:$(cert_manager_version)@sha256:f6ed5d53a40429c99a28b68ce0429f3d75ac9588403519c6772a76df35f37695
-images_arm64 += quay.io/jetstack/cert-manager-startupapicheck:$(cert_manager_version)@sha256:70a55b1c510c23e60767453633f925cef0434528e5130657f457d83769700863
+images_arm64 += quay.io/jetstack/cert-manager-controller:$(cert_manager_version)@sha256:ad9483776565d5b1a5abd43f6f529f1596937750f164818fcce01865fce26312
+images_arm64 += quay.io/jetstack/cert-manager-cainjector:$(cert_manager_version)@sha256:3fa3f2b09cab0da770085c0df3ee6131597aaf852ac80429252132c358c775cb
+images_arm64 += quay.io/jetstack/cert-manager-webhook:$(cert_manager_version)@sha256:544105ebf4cb93315f77b7b0f21906c0ee0ecb70871193a9077d6a9a434481c3
+images_arm64 += quay.io/jetstack/cert-manager-startupapicheck:$(cert_manager_version)@sha256:58554c45fdb31c278f0e18625f8229b852f9fefd907cc5b558dd3a8ddda2b49f

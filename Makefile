@@ -69,6 +69,11 @@ $(bin_dir) $(bin_dir)/scratch:
 # Variables required by the included makefile-modules
 repo_name := github.com/cert-manager/makefile-modules # For `make generate-govulncheck`.
 golangci_lint_config := .golangci.yaml # For `make generate-golangci-lint-config`.
+# For `make verify-zizmor`. Also audit the workflow templates under modules/,
+# and fail on medium findings, because every repository that uses the modules
+# gets a copy of those templates.
+zizmor_inputs := . modules
+zizmor_min_severity := medium
 # Modules that are used in this repo:
 # - tools: allows us to download crane
 # - generate-verify: to allow renovate to run make generate after updating the `go.mod` files in this repo.
