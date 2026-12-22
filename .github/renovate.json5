@@ -7,11 +7,12 @@
     {
       customType: 'regex',
       managerFilePatterns: [
-        'modules/**/*.mk',
+        'modules/cert-manager/**/*.mk',
+        'modules/tools/**/*.mk',
       ],
       matchStrings: [
-        '(?:^|\\r\\n|\\r|\\n)#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+packageName=(?<packageName>\\S+)(?:^|\\r\\n|\\r|\\n)\\S+\\s+(?:\\+=\\s+[^=]*=|(:|\\?)\\s*=\\s*)(?<currentValue>[^\\s:@]+)\\s*(?:\\r\\n|\\r|\\n|$)',
-        '(?:^|\\r\\n|\\r|\\n)#\\s*renovate:\\s*datasource=(?<datasource>\\S+)(?:\\s+packageName=(?<packageName>\\S+))?(?:^|\\r\\n|\\r|\\n)\\S+\\s+:=\\s+(?<depName>[^@:\\s]+):(?<currentValue>[^@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?',
+        '(?:^|\\r\\n|\\r|\\n)#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+packageName=(?<packageName>\\S+)(?:^|\\r\\n|\\r|\\n)\\S+ \\+= \\S+=(?<currentValue>\\S+)',
+        '(?:^|\\r\\n|\\r|\\n)#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+packageName=(?<packageName>\\S+)(?:^|\\r\\n|\\r|\\n)\\S+ (:|\\?)= (?<currentValue>\\S+)'
       ],
     },
     {
@@ -24,7 +25,18 @@
         'KUBEBUILDER_ASSETS_VERSION\\s:=\\s(?<currentValue>\\S+)'
       ],
       datasourceTemplate: 'custom.envtest',
-    }
+    },
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        'modules/oci-build/00_mod.mk',
+      ],
+      matchStrings: [
+        '(?<depName>quay\\.io/jetstack/[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})',
+      ],
+      datasourceTemplate: 'docker',
+      currentValueTemplate: 'latest',
+    },
   ],
   customDatasources: {
     envtest: {
@@ -39,6 +51,9 @@
     {
       matchManagers: [
         'custom.regex',
+      ],
+      matchFileNames: [
+        'modules/cert-manager/**/*.mk',
       ],
       postUpgradeTasks: {
         commands: [
@@ -82,6 +97,18 @@
       matchUpdateTypes: [
         'major',
         'digest',
+      ],
+    },
+    {
+      groupName: 'Base images',
+      matchManagers: [
+        'custom.regex',
+      ],
+      matchFileNames: [
+        'modules/oci-build/00_mod.mk',
+      ],
+      addLabels: [
+        'skip-review', // Adding label to allow PRs to automerge
       ],
     },
     {
