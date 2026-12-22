@@ -53,12 +53,18 @@ shared_verify_targets += verify-zizmor
 fix-zizmor: | $(NEEDS_ZIZMOR)
 	$(ZIZMOR) $(zizmor_flags) --fix=all $(zizmor_inputs)
 
-generate_gh_workflows_base_dir := $(dir $(lastword $(MAKEFILE_LIST)))/base/
+ifndef dont_generate_gh_workflows
+
+gh_workflows_base_dir := $(dir $(lastword $(MAKEFILE_LIST)))base
 
 .PHONY: generate-gh-workflows
-## Generate base files in the repository
+## Generate the shared GitHub Actions workflows in the repository
 ## @category [shared] Generate/ Verify
 generate-gh-workflows:
-	cp -r $(generate_gh_workflows_base_dir)/. ./
+	cp -r $(gh_workflows_base_dir)/. ./
+	# TODO: Remove when cert-manager/cert-manager uses scorecards.yaml
+	rm -f ./.github/workflows/scorecards.yml
 
 shared_generate_targets += generate-gh-workflows
+
+endif # dont_generate_gh_workflows
