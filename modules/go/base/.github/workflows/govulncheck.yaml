@@ -8,6 +8,9 @@
 # release tag, to give early warning when a released image, or an image we are
 # about to release, contains known vulnerabilities.
 #
+# Outside the cert-manager organization, only govulncheck runs, and only on the
+# branch that the workflow runs on.
+#
 # This file keeps its historic "govulncheck" name so that GitHub continues to
 # treat it as the same registered workflow (which allows workflow_dispatch on
 # any branch) and to avoid leaving stale workflow files in downstream repos.
@@ -43,9 +46,11 @@ jobs:
           refs="$(
             {
               echo "${GITHUB_REF_NAME}"
-              git branch --remotes --list 'origin/release-*' --format='%(refname:lstrip=3)' --sort=-version:refname \
-                | grep -E '^release-[0-9]+\.[0-9]+$' | head -n 2
-              git tag --list 'v*' --sort=-version:refname | grep -v '[-]' | head -n 1
+              if [ "${GITHUB_REPOSITORY_OWNER}" = "cert-manager" ]; then
+                git branch --remotes --list 'origin/release-*' --format='%(refname:lstrip=3)' --sort=-version:refname \
+                  | grep -E '^release-[0-9]+\.[0-9]+$' | head -n 2
+                git tag --list 'v*' --sort=-version:refname | grep -v '[-]' | head -n 1
+              fi
             } | jq --raw-input . | jq --slurp --compact-output 'map(select(. != "")) | unique'
           )"
           echo "refs=${refs}" >> "$GITHUB_OUTPUT"
@@ -84,7 +89,7 @@ jobs:
       # target; older release branches and tags may not have it yet either.
       # Run even when govulncheck fails: both scans usually point at the
       # same fix, so the image report is most useful when the Go report fails.
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && github.repository_owner == 'cert-manager' }}
         env:
           REF: ${{ matrix.ref }}
         run: |
