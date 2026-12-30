@@ -13,6 +13,8 @@ jobs:
   kind_images_upgrade_pr:
     runs-on: ubuntu-latest
 
+    if: github.repository == 'cert-manager/makefile-modules'
+
     permissions:
       contents: write
       pull-requests: write
