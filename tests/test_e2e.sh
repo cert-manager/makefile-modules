@@ -98,6 +98,37 @@ for project in "${script_dir}"/e2e-projects/*; do
             [[ "$(readlink _bin/tools/gojq)" == "${original_target}" ]]
             inode_after=$(stat -c %i "${original_target}" 2>/dev/null || stat -f %i "${original_target}")
             [[ "${inode_before}" == "${inode_after}" ]]
+
+            echo "> Asserting that a modified file in the download cache is replaced"
+            # The probe target has yq as a normal prerequisite, so it is remade
+            # whenever make considers the yq symlink to have changed.
+            printf 'include Makefile\nprobe: _bin/tools/yq\n\techo made >> $@\n' > probe.mk
+            make DOWNLOAD_DIR="${dl_dir}" -f probe.mk probe
+            make DOWNLOAD_DIR="${dl_dir}" -f probe.mk probe
+            [[ "$(cat probe)" == "made" ]]
+
+            yq_binary=$(readlink _bin/tools/yq)
+            echo "modified" > "${yq_binary}"
+            make DOWNLOAD_DIR="${dl_dir}" --dry-run _bin/tools/yq
+            [[ "$(head -c 8 "${yq_binary}")" == "modified" ]]
+            make DOWNLOAD_DIR="${dl_dir}" _bin/tools/yq
+            _bin/tools/yq --version
+
+            # The symlink must lead to the file that was checked, even if it was
+            # created with a different DOWNLOAD_DIR and that file is newer.
+            make DOWNLOAD_DIR="${dl_dir}_other" _bin/tools/yq
+            touch -t 203801010000 "$(readlink _bin/tools/yq)"
+            make DOWNLOAD_DIR="${dl_dir}" _bin/tools/yq
+            [[ "$(readlink _bin/tools/yq)" == "${yq_binary}" ]]
+
+            # etcd is extracted from a cached tarball. Modify both files.
+            make DOWNLOAD_DIR="${dl_dir}" _bin/tools/etcd
+            echo "modified" > "$(readlink _bin/tools/etcd)"
+            for tarball in "${dl_dir}"/tools/kubebuilder_tools_*.tar.gz; do
+                echo "modified" > "${tarball}"
+            done
+            make DOWNLOAD_DIR="${dl_dir}" _bin/tools/etcd
+            _bin/tools/etcd --version
         fi
     popd > /dev/null
 done
