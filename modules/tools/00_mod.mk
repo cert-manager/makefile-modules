@@ -40,6 +40,10 @@ $(bin_dir)/tools $(DOWNLOAD_DIR)/tools:
 checkhash_script := $(dir $(lastword $(MAKEFILE_LIST)))/util/checkhash.sh
 lock_script := $(dir $(lastword $(MAKEFILE_LIST)))/util/lock.sh
 retry_script := $(dir $(lastword $(MAKEFILE_LIST)))/util/retry.sh
+# Usage: $(verify_cached) <path-to-cached-file> <expected-hash>
+# Recipes must not mention $(MAKE) themselves: make runs recipe lines that
+# contain it even for a dry run ("make -n"), which would modify the cache.
+verify_cached := $(dir $(lastword $(MAKEFILE_LIST)))/util/verify_cached.sh $(MAKE)
 
 # $outfile is a variable in the lock script
 # Escape the dollar sign so it's passed literally to the shell script, not expanded by make
@@ -409,6 +413,8 @@ $(bin_dir)/tools/goroot: $(bin_dir)/scratch/VENDORED_GO_VERSION | $(GOVENDOR_DIR
 
 # Extract the tar to the $(GOVENDOR_DIR) directory, this directory is not cached across CI runs.
 $(GOVENDOR_DIR)/go@$(VENDORED_GO_VERSION)_$(HOST_OS)_$(HOST_ARCH)/goroot: | $(DOWNLOAD_DIR)/tools/go@$(VENDORED_GO_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz
+	@# The tarball comes from the download cache, so check it before extracting.
+	@$(verify_cached) $| $(go_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM)
 	@# 1. Use lock script to prevent concurrent extraction
 	@# 2. Extract tar.gz to temp directory (creates "go" folder inside)
 	@# 3. Rename the extracted "go" directory to final location
@@ -518,12 +524,28 @@ $(call for_each_kv,go_dependency,$(go_dependencies))
 # tool or Go version. The GO_TOOLCHAIN_VERSION stamp is produced by the generic
 # %_VERSION pattern rule above, which stamps the value of the make variable of
 # the same name.
+#
+# Other jobs can write to $(DOWNLOAD_DIR), so the hash check at download time is
+# not enough. The check-cached-xxx target checks the versioned binary against
+# its reviewed hash in every make run that needs the tool, and points the symlink
+# at that binary if it leads anywhere else, e.g. because DOWNLOAD_DIR changed. It
+# is an order-only prerequisite, so that it does not cause the symlink, or
+# anything that depends on the symlink, to be remade each time.
+#
+# The $(xxx_<os>_<arch>_SHA256SUM) variable must be the hash of the versioned
+# binary, not of the archive it was extracted from. This includes tools added
+# with ADDITIONAL_TOOLS. A tool without this variable is not checked. That is the
+# case for the tools built from source, whose hash depends on the Go toolchain.
 define tool_link_defs
-$$(bin_dir)/tools/$1: $$(bin_dir)/scratch/$(call uc,$1)_VERSION $(if $(filter $1,$(go_tool_names)),$$(bin_dir)/scratch/GO_TOOLCHAIN_VERSION) $$($(call uc,$1)_DOWNLOAD_PATH) | $$(bin_dir)/tools
+.PHONY: check-cached-$1
+check-cached-$1: | $$($(call uc,$1)_DOWNLOAD_PATH) $$(bin_dir)/tools
+	@$$(if $$(value $1_$$(HOST_OS)_$$(HOST_ARCH)_SHA256SUM),$$(verify_cached) $$($(call uc,$1)_DOWNLOAD_PATH) $$($1_$$(HOST_OS)_$$(HOST_ARCH)_SHA256SUM))
 	@# The link is absolute in practice: DOWNLOAD_DIR defaults to a path outside
 	@# $(bin_dir). The patsubst makes it relative only when DOWNLOAD_DIR is
 	@# overridden to live under $(bin_dir).
-	@cd $$(dir $$@) && $$(LN) $$(patsubst $$(bin_dir)/%,../%,$$($(call uc,$1)_DOWNLOAD_PATH)) $$(notdir $$@)
+	@[ $$(bin_dir)/tools/$1 -ef $$($(call uc,$1)_DOWNLOAD_PATH) ] || { cd $$(bin_dir)/tools && $$(LN) $$(patsubst $$(bin_dir)/%,../%,$$($(call uc,$1)_DOWNLOAD_PATH)) $1; }
+
+$$(bin_dir)/tools/$1: $$(bin_dir)/scratch/$(call uc,$1)_VERSION $(if $(filter $1,$(go_tool_names)),$$(bin_dir)/scratch/GO_TOOLCHAIN_VERSION) $$($(call uc,$1)_DOWNLOAD_PATH) | $$(bin_dir)/tools check-cached-$1
 	@touch $$@ # making sure the target of the symlink is newer than *_VERSION
 endef
 $(foreach tool_name,$(tool_names),$(eval $(call tool_link_defs,$(tool_name))))
@@ -543,24 +565,24 @@ $(DOWNLOAD_DIR)/tools/go@$(VENDORED_GO_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz: 
 		$(CURL) https://go.dev/dl/go$(VENDORED_GO_VERSION).$(HOST_OS)-$(HOST_ARCH).tar.gz -o $(outfile); \
 		$(checkhash_script) $(outfile) $(go_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM)
 
-helm_linux_amd64_SHA256SUM=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
-helm_linux_arm64_SHA256SUM=4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637
-helm_darwin_amd64_SHA256SUM=5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe
-helm_darwin_arm64_SHA256SUM=f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462
+helm_linux_amd64_SHA256SUM=aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a
+helm_linux_arm64_SHA256SUM=a75b5d2deddfc9219d80b2e56c224216843d8137ba4e005862072d2c51ba12bb
+helm_darwin_amd64_SHA256SUM=1528dd1377a5302f20d7c300dce1124887ef0a4986e53f263191211c25f0cbe4
+helm_darwin_arm64_SHA256SUM=d8bc86d729fd64376d03108d6af581beae2b77d579fa5d849b3043ac5f149405
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/helm@$(HELM_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/helm@$(HELM_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
 	@source $(lock_script) $@; \
 		$(CURL) https://get.helm.sh/helm-$(HELM_VERSION)-$(HOST_OS)-$(HOST_ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(helm_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz $(HOST_OS)-$(HOST_ARCH)/helm > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(helm_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).tar.gz
 
-helm-unittest_linux_amd64_SHA256SUM=086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a
-helm-unittest_linux_arm64_SHA256SUM=166bb056a03bd3d06bd7621157c01a3d386b17461a0a0f776311fe2670346e52
-helm-unittest_darwin_amd64_SHA256SUM=e2d5c73ee7d09b26676ea4470777ee2aeaa59d12600551a20fef14a1a5d8de08
-helm-unittest_darwin_arm64_SHA256SUM=8935d30523bcfe29775ea0a42aa2a3947cc409a5a9037a92b2aaaa2430bfd5c4
+helm-unittest_linux_amd64_SHA256SUM=0b1046a3350c39871314acb74ae66dfc036d36a0145d090119376ef3874ffe01
+helm-unittest_linux_arm64_SHA256SUM=3c1fbff97837de21c810312cb005ca08fd8407025d735b27aabbeace16d4fa18
+helm-unittest_darwin_amd64_SHA256SUM=2f5de7d7b9191136c0c07b9ea37091da5d82e4a77b891c30f5f1fa2b05fa46c8
+helm-unittest_darwin_arm64_SHA256SUM=f907dde3acf2bef5e2f3ac26b8eec5eabb542c65ddd437cd981d9d324e0e3293
 
 # helm-unittest uses "macos" instead of "darwin" in release filenames
 helm_unittest_os := $(HOST_OS)
@@ -572,9 +594,9 @@ endif
 $(DOWNLOAD_DIR)/tools/helm-unittest@$(HELM-UNITTEST_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/helm-unittest/helm-unittest/releases/download/$(HELM-UNITTEST_VERSION)/helm-unittest-$(helm_unittest_os)-$(HOST_ARCH)-$(HELM-UNITTEST_VERSION:v%=%).tgz -o $(outfile).tgz; \
-		$(checkhash_script) $(outfile).tgz $(helm-unittest_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tgz untt-$(helm_unittest_os)-$(HOST_ARCH) > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(helm-unittest_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).tgz
 
 kubectl_linux_amd64_SHA256SUM=1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd
@@ -601,31 +623,31 @@ $(DOWNLOAD_DIR)/tools/kind@$(KIND_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD
 		$(checkhash_script) $(outfile) $(kind_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		chmod +x $(outfile)
 
-vault_linux_amd64_SHA256SUM=20510e55f84c231b78d216539fa0fc8e0116ce1e67ddd6b0f6d57eb730fc3216
-vault_linux_arm64_SHA256SUM=1bb6a68dfd5fb237048c5214efd47456b91ab77783cadcf6e7f71495b5ed5eef
-vault_darwin_amd64_SHA256SUM=6325de220c11acb339bf45d314e03b40cd4aaf3dd9a7cbe1892e6fc439ec85da
-vault_darwin_arm64_SHA256SUM=445baece1ce189f415bddfd266b69698163ed8aa7168a530d6d20bf4ebf8fffe
+vault_linux_amd64_SHA256SUM=d0f9c4a1f9c77790c20f99cea119d7f3dc84edbcbcf70a0112d153ef2c3f7252
+vault_linux_arm64_SHA256SUM=bf3f9c9cf389323ba80496e6e577eabf067b7ebc52a8b91c87efd6b18316e3ec
+vault_darwin_amd64_SHA256SUM=1c49b7672e2c25f04e9e5b6f57c0b80b75cf851badd82c28582b5ac7f311e543
+vault_darwin_arm64_SHA256SUM=8a0190ca068f8708c802b68a6457df2ff17a9684380301762009e9a4e235be33
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/vault@$(VAULT_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/vault@$(VAULT_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
 	@source $(lock_script) $@; \
 		$(CURL) https://releases.hashicorp.com/vault/$(VAULT_VERSION:v%=%)/vault_$(VAULT_VERSION:v%=%)_$(HOST_OS)_$(HOST_ARCH).zip -o $(outfile).zip; \
-		$(checkhash_script) $(outfile).zip $(vault_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		unzip -p $(outfile).zip vault > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(vault_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).zip
 
-azwi_linux_amd64_SHA256SUM=8565837d344b750a5103c8211b2c380060d95bac850cb0572b750252c4f13796
-azwi_linux_arm64_SHA256SUM=de4da8836cac67e442e9fa426a64bab05474f0128df48319d605717f418a7ff1
-azwi_darwin_amd64_SHA256SUM=208b41016f2b66cb8817a07abdb0d11587899d6b8da32a94d56dd47c49d0ce7c
-azwi_darwin_arm64_SHA256SUM=0b186663529952dcd9a1fc9ea6e0acf1a24f59706ff5f5691a5215e94975c097
+azwi_linux_amd64_SHA256SUM=00a69339ed49d76f3c6779d1b2fb0cc693e752937ad34d7a88a9d6f299046845
+azwi_linux_arm64_SHA256SUM=c465783f4fab16fc239a29f696d881cc61d78a12bf5e5d3cc73bda1e42166962
+azwi_darwin_amd64_SHA256SUM=268dcde1f797d84a931f8d6898283e0660a65f9817ca24a8e1c85341c1bdc4bc
+azwi_darwin_arm64_SHA256SUM=bf7a28e101355dbabc1d3f3c1c71457dae669d42699b70284b35ed8a6153b278
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/azwi@$(AZWI_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/azwi@$(AZWI_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/Azure/azure-workload-identity/releases/download/$(AZWI_VERSION)/azwi-$(AZWI_VERSION)-$(HOST_OS)-$(HOST_ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(azwi_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz azwi > $(outfile) && chmod 775 $(outfile); \
+		$(checkhash_script) $(outfile) $(azwi_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).tar.gz
 
 kubebuilder_tools_linux_amd64_SHA256SUM=57426dac293d676c3c9f27855f7363f3bb6dbde1ba609faba65219d7154756e8
@@ -639,20 +661,38 @@ $(DOWNLOAD_DIR)/tools/kubebuilder_tools_$(KUBEBUILDER_ASSETS_VERSION)_$(HOST_OS)
 		$(CURL) https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-$(KUBEBUILDER_ASSETS_VERSION)/envtest-$(KUBEBUILDER_ASSETS_VERSION)-$(HOST_OS)-$(HOST_ARCH).tar.gz -o $(outfile); \
 		$(checkhash_script) $(outfile) $(kubebuilder_tools_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM)
 
+# etcd and kube-apiserver are extracted from the tarball above, but are cached
+# separately, so they have their own hashes.
+etcd_linux_amd64_SHA256SUM=31d9765b3ea2759838fb84b7b6b0c8bfe90c18ad86621ceec0b1e015afd96903
+etcd_linux_arm64_SHA256SUM=c38edc507985e915c0f25b2bc09b8ee90393f930152ade1860619ef9d3b69003
+etcd_darwin_amd64_SHA256SUM=6602b78e0d5112eedea954b5f5c782b35cae5fb61274c2778a7fe3ba9766be27
+etcd_darwin_arm64_SHA256SUM=0516bc0f17b8a61a7d4bfabb5fa334d4d92d0899c52846724ba9018f0437d514
+
+kube-apiserver_linux_amd64_SHA256SUM=de50ec2634148f2682dd83842f5c601a37cca5a4ba76553b830019d6a9a8ef68
+kube-apiserver_linux_arm64_SHA256SUM=cb8d1eaeaa1dafebe9693769cd0825381d5c15e756d40c998f1723eeb80d3a61
+kube-apiserver_darwin_amd64_SHA256SUM=3e6ea7b722164fffd40c5ecf887cabe7ba0604edd03532562b36482728a8667e
+kube-apiserver_darwin_arm64_SHA256SUM=f16451f8314d644894afeb70d257edcdc844cdfeac94ef9a7d69463f0751cc61
+
 $(DOWNLOAD_DIR)/tools/etcd@$(KUBEBUILDER_ASSETS_VERSION)_$(HOST_OS)_$(HOST_ARCH): $(DOWNLOAD_DIR)/tools/kubebuilder_tools_$(KUBEBUILDER_ASSETS_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz | $(DOWNLOAD_DIR)/tools
 	@# Extract specific file from tarball using tar's -O flag (output to stdout)
 	@source $(lock_script) $@; \
-		tar xfO $< controller-tools/envtest/etcd > $(outfile) && chmod 775 $(outfile)
+		$(verify_cached) $< $(kubebuilder_tools_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
+		tar xfO $< controller-tools/envtest/etcd > $(outfile); \
+		chmod 775 $(outfile); \
+		$(checkhash_script) $(outfile) $(etcd_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM)
 
 $(DOWNLOAD_DIR)/tools/kube-apiserver@$(KUBEBUILDER_ASSETS_VERSION)_$(HOST_OS)_$(HOST_ARCH): $(DOWNLOAD_DIR)/tools/kubebuilder_tools_$(KUBEBUILDER_ASSETS_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz | $(DOWNLOAD_DIR)/tools
 	@# Extract specific file from tarball using tar's -O flag (output to stdout)
 	@source $(lock_script) $@; \
-		tar xfO $< controller-tools/envtest/kube-apiserver > $(outfile) && chmod 775 $(outfile)
+		$(verify_cached) $< $(kubebuilder_tools_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
+		tar xfO $< controller-tools/envtest/kube-apiserver > $(outfile); \
+		chmod 775 $(outfile); \
+		$(checkhash_script) $(outfile) $(kube-apiserver_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM)
 
-kyverno_linux_amd64_SHA256SUM=06b8f3ca7b5626473be8fb4d343ad54ab84e317142766f72420e7d44b80942e2
-kyverno_linux_arm64_SHA256SUM=7d002205369f8ebb8a5570efb6a1bfc4fa02e67ca74d6d8cf2f27783e0e54759
-kyverno_darwin_amd64_SHA256SUM=2e31ed3df7fda3252a74c897eb6b7b581e634e0759796b43ce0d2472d7376275
-kyverno_darwin_arm64_SHA256SUM=9f7e537bdf39ff4f1819d978aec791a4dafa1cfd382f75f53baf422702452149
+kyverno_linux_amd64_SHA256SUM=26054ccd42f4f1ed0b0cc3187c0907148884f2f30b93e69849a782e6714ef488
+kyverno_linux_arm64_SHA256SUM=7bfe2408cec76aa8f8cb1bfaff5027d992f7f3ca734b8ded341713c34a25752f
+kyverno_darwin_amd64_SHA256SUM=bbc28b317fd17e09b4bfb84b5db2f4f0a97976c56aa612be6b9737e7e8a0af7f
+kyverno_darwin_arm64_SHA256SUM=32bcbdc72d461a2d3c34f9687f7b5051e7ac424843c58c94dc05c81db78bbf06
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/kyverno@$(KYVERNO_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/kyverno@$(KYVERNO_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -661,9 +701,9 @@ $(DOWNLOAD_DIR)/tools/kyverno@$(KYVERNO_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DO
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/kyverno/kyverno/releases/download/$(KYVERNO_VERSION)/kyverno-cli_$(KYVERNO_VERSION)_$(HOST_OS)_$(ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(kyverno_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz kyverno > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(kyverno_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).tar.gz
 
 yq_linux_amd64_SHA256SUM=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
@@ -678,10 +718,10 @@ $(DOWNLOAD_DIR)/tools/yq@$(YQ_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR
 		$(checkhash_script) $(outfile) $(yq_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		chmod +x $(outfile)
 
-ko_linux_amd64_SHA256SUM=2ef517e70f5a9cfc5479f2ad1e0a81616c1b2353f60104332a59d8a7fffdfac9
-ko_linux_arm64_SHA256SUM=fbc3b2cd37ada3938ac6c7ad6e797d36a1c6e70ec5a6eda633536d8e06c83cc4
-ko_darwin_amd64_SHA256SUM=649a9803d32d24a31642f4af2bbf4226f53ae3e66ddc5ba3c373e642de36c1dd
-ko_darwin_arm64_SHA256SUM=f45e8826bceb0c90ae8a423b20e333e7724147fd1ff394088c07dad27a2309ca
+ko_linux_amd64_SHA256SUM=40717ecb9ee4b5afd0f7599a69fc354ffa863a2e511a4ad8666d8d1a243045e3
+ko_linux_arm64_SHA256SUM=aad3e8b779676ee6ff804244ab85d74f9f7cb668878b3790383f75d04e4cca7a
+ko_darwin_amd64_SHA256SUM=d0f73216e9ca4c2956c5b90b632a194444172617e143bd8a2f00e0e27f0efad6
+ko_darwin_arm64_SHA256SUM=4e4ded5e8dc8f768b60f3c9c0afca1a8cc0cacd2492f1537dff807d6fef93dbb
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/ko@$(KO_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/ko@$(KO_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -691,15 +731,15 @@ $(DOWNLOAD_DIR)/tools/ko@$(KO_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/ko-build/ko/releases/download/v$(KO_VERSION)/ko_$(KO_VERSION)_$(OS)_$(ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(ko_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz ko > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(ko_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).tar.gz
 
-protoc_linux_amd64_SHA256SUM=46f17ec11a31c78aee697c1e588924b8a3c85d72ffbd10690f6b617a331e4bd8
-protoc_linux_arm64_SHA256SUM=9a7af4dd2e1fbfd72d84cf8c98733198d0aae28966871e57dca5e90236cc7462
-protoc_darwin_amd64_SHA256SUM=47eb86a5ea0eed207916b81534774ab046036a66c2678cc3c2310c41cda9c2ed
-protoc_darwin_arm64_SHA256SUM=54960dc0dd71d714d653ec2050bd3f3b0e8393f4c3f174dffc89445e5cee601f
+protoc_linux_amd64_SHA256SUM=81ed849a47bbf00636edd51aa447f1d339a1683b61168fe6573abe163b3ce4dc
+protoc_linux_arm64_SHA256SUM=b129840895083b9bfab2eaca8f1b49b3927fb98e69f6e76c8b1860477fb045d3
+protoc_darwin_amd64_SHA256SUM=90e4d691e19325a36f4ed77a44ed65afefb10b5f8e97a525cb18a938aff865a7
+protoc_darwin_arm64_SHA256SUM=d7a29ae3552b7b3760de52aeb8f51c2c907a74812c87cb240d86bb64ce8fbaf7
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/protoc@$(PROTOC_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/protoc@$(PROTOC_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -709,15 +749,15 @@ $(DOWNLOAD_DIR)/tools/protoc@$(PROTOC_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWN
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/protocolbuffers/protobuf/releases/download/$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION:v%=%)-$(OS)-$(ARCH).zip -o $(outfile).zip; \
-		$(checkhash_script) $(outfile).zip $(protoc_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		unzip -p $(outfile).zip bin/protoc > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(protoc_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).zip
 
-trivy_linux_amd64_SHA256SUM=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-trivy_linux_arm64_SHA256SUM=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
-trivy_darwin_amd64_SHA256SUM=80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7
-trivy_darwin_arm64_SHA256SUM=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5
+trivy_linux_amd64_SHA256SUM=ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37
+trivy_linux_arm64_SHA256SUM=e6534bc9ee81c177b0c780eb555fa738e76f5d3206a359ae3493f2c1b3721c2c
+trivy_darwin_amd64_SHA256SUM=69e43765711ff4137e41b06c504a0883c13d526ffe49e05dcd07e04a13acf0a9
+trivy_darwin_arm64_SHA256SUM=eb265d494ade6a6a90dbd0af98b3443e4c8787bd3e2b6f2c7863d73b253a84b2
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/trivy@$(TRIVY_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/trivy@$(TRIVY_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -727,15 +767,15 @@ $(DOWNLOAD_DIR)/tools/trivy@$(TRIVY_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLO
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/aquasecurity/trivy/releases/download/$(TRIVY_VERSION)/trivy_$(patsubst v%,%,$(TRIVY_VERSION))_$(OS)-$(ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(trivy_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz trivy > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(trivy_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm $(outfile).tar.gz
 
-zizmor_linux_amd64_SHA256SUM=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
-zizmor_linux_arm64_SHA256SUM=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35
-zizmor_darwin_amd64_SHA256SUM=8b609d38243c6dd6ddd29bf93d02d886eb507383fe4735b1cde73e66e4de4f29
-zizmor_darwin_arm64_SHA256SUM=68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011
+zizmor_linux_amd64_SHA256SUM=14970ef52920b926a53cd858ca98dced1c85c5b06415cc8a9298a641a41cb772
+zizmor_linux_arm64_SHA256SUM=9e28bef1be594d183839b699524fbc77ecf7fc743dbcccd7f98d0b7a33b2674f
+zizmor_darwin_amd64_SHA256SUM=0f44d0338b15a8052ab231492189c5590fa60adc1e0af0e877c3fcaabd3567df
+zizmor_darwin_arm64_SHA256SUM=04a7c30003b740ec295fe81cbd1b2f0c6fa02839f10fa715ad64c70e930ae471
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/zizmor@$(ZIZMOR_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/zizmor@$(ZIZMOR_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -745,9 +785,9 @@ $(DOWNLOAD_DIR)/tools/zizmor@$(ZIZMOR_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWN
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/zizmorcore/zizmor/releases/download/$(ZIZMOR_VERSION)/zizmor-$(ARCH)-$(OS).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(zizmor_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz zizmor > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(zizmor_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm $(outfile).tar.gz
 
 ytt_linux_amd64_SHA256SUM=b6dd3ed8774c98e17f0e6d5d50486ab796b455d4068cc2dde761e78694303300
@@ -762,10 +802,10 @@ $(DOWNLOAD_DIR)/tools/ytt@$(YTT_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_D
 		$(checkhash_script) $(outfile) $(ytt_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		chmod +x $(outfile)
 
-rclone_linux_amd64_SHA256SUM=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
-rclone_linux_arm64_SHA256SUM=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698
-rclone_darwin_amd64_SHA256SUM=e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213
-rclone_darwin_arm64_SHA256SUM=f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292
+rclone_linux_amd64_SHA256SUM=61cf690cecc327eb3d9cfa0fcb2555f1a068c580ab59ae2bbd87f15ddd9c2192
+rclone_linux_arm64_SHA256SUM=80f1eda994a7488173c699743d6cfdb03b163ebd7ca39bb782cf0bd2bec889c0
+rclone_darwin_amd64_SHA256SUM=4e9586da839173a7b34fddeadc691f96cdba3aaae999436b7ecbd3e407db25bd
+rclone_darwin_arm64_SHA256SUM=51a57a38e5f45fab1ab3e0b90f97674b3d66180719bc89018ace9b99d78761f5
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/rclone@$(RCLONE_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/rclone@$(RCLONE_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -774,15 +814,15 @@ $(DOWNLOAD_DIR)/tools/rclone@$(RCLONE_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWN
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/rclone/rclone/releases/download/$(RCLONE_VERSION)/rclone-$(RCLONE_VERSION)-$(OS)-$(HOST_ARCH).zip -o $(outfile).zip; \
-		$(checkhash_script) $(outfile).zip $(rclone_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		unzip -p $(outfile).zip rclone-$(RCLONE_VERSION)-$(OS)-$(HOST_ARCH)/rclone > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(rclone_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm -f $(outfile).zip
 
-istioctl_linux_amd64_SHA256SUM=a9aedb1cc3ba5fb70bad60cc18799711ef3d7f51ddd1ab4c89b7c15cc375ff11
-istioctl_linux_arm64_SHA256SUM=f8d1c9cc17e7177989440df8a8fdb0f95533dcf747dabd25918a9d2c1db7c8a4
-istioctl_darwin_amd64_SHA256SUM=c6029eb220251f607196d7cf9a38500bfa3bcc05d91b984240844557f4061c92
-istioctl_darwin_arm64_SHA256SUM=e2df5c2668fe2848451ce05e9177bd3b4f0959df889cb030504829c33cf33214
+istioctl_linux_amd64_SHA256SUM=469d858a5280216057affd3ca9b23d39fcbccb4f94c33bb9096905ee576d0e32
+istioctl_linux_arm64_SHA256SUM=0eaeb3d7e705e56bcf81b733d500598842c0bc3ad23f65b9b064684b64ef16e4
+istioctl_darwin_amd64_SHA256SUM=fd7f99a15cfbf948cdca3512215de7bdb356975cb0597dbab531840d7afbef81
+istioctl_darwin_arm64_SHA256SUM=da16e952a071523e9c6cb8f40d51a04bf403bf5353697f1b86703e55e30c1d23
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/istioctl@$(ISTIOCTL_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/istioctl@$(ISTIOCTL_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
@@ -791,9 +831,9 @@ $(DOWNLOAD_DIR)/tools/istioctl@$(ISTIOCTL_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(
 
 	@source $(lock_script) $@; \
 		$(CURL) https://github.com/istio/istio/releases/download/$(ISTIOCTL_VERSION)/istio-$(ISTIOCTL_VERSION)-$(OS)-$(HOST_ARCH).tar.gz -o $(outfile).tar.gz; \
-		$(checkhash_script) $(outfile).tar.gz $(istioctl_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		tar xfO $(outfile).tar.gz istio-$(ISTIOCTL_VERSION)/bin/istioctl > $(outfile); \
 		chmod +x $(outfile); \
+		$(checkhash_script) $(outfile) $(istioctl_$(HOST_OS)_$(HOST_ARCH)_SHA256SUM); \
 		rm $(outfile).tar.gz
 
 preflight_linux_amd64_SHA256SUM=f90880b27b586529acab8b950b65bd2793557e4a679672cfc2376b9aeaeee138
