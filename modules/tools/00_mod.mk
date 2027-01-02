@@ -104,7 +104,7 @@ tools += protoc=v37.1
 tools += trivy=v0.77.0
 # https://github.com/zizmorcore/zizmor/releases
 # renovate: datasource=github-releases packageName=zizmorcore/zizmor
-tools += zizmor=v1.33.1
+tools += zizmor=v1.34.0
 # https://github.com/vmware-tanzu/carvel-ytt/releases
 # renovate: datasource=github-releases packageName=vmware-tanzu/carvel-ytt
 tools += ytt=v0.56.0
@@ -732,10 +732,10 @@ $(DOWNLOAD_DIR)/tools/trivy@$(TRIVY_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLO
 		chmod +x $(outfile); \
 		rm $(outfile).tar.gz
 
-zizmor_linux_amd64_SHA256SUM=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
-zizmor_linux_arm64_SHA256SUM=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35
-zizmor_darwin_amd64_SHA256SUM=8b609d38243c6dd6ddd29bf93d02d886eb507383fe4735b1cde73e66e4de4f29
-zizmor_darwin_arm64_SHA256SUM=68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011
+zizmor_linux_amd64_SHA256SUM=00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50
+zizmor_linux_arm64_SHA256SUM=c150b694fae62a0e7f543dfac0ddb3d2662a2016d3948e5fb7c15ac28212f75f
+zizmor_darwin_amd64_SHA256SUM=ac98b6446bc3bf7d47f977414ffb2f4a61f870bfcd6dc264a859f96b958923e0
+zizmor_darwin_arm64_SHA256SUM=11900d0d5422481b8991367e94ae4951f351060948e3ba8cd5d7436c6bc8ae0d
 
 .PRECIOUS: $(DOWNLOAD_DIR)/tools/zizmor@$(ZIZMOR_VERSION)_$(HOST_OS)_$(HOST_ARCH)
 $(DOWNLOAD_DIR)/tools/zizmor@$(ZIZMOR_VERSION)_$(HOST_OS)_$(HOST_ARCH): | $(DOWNLOAD_DIR)/tools
